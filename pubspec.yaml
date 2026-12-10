@@ -2,7 +2,7 @@ name: graduabjj
 description: "MyDojo - Sistema Whitelabel para Academias de Jiu-Jitsu"
 publish_to: 'none'
 
-version: 5.0.0+121
+version: 5.0.0+122
 
 environment:
   sdk: ^3.10.7
