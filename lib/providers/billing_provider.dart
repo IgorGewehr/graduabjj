@@ -1,9 +1,24 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/billing_reminder_service.dart';
 import '../services/firebase_service.dart';
+import 'auth_provider.dart';
+import 'selected_academy_provider.dart';
 
-/// Billing reminder service provider
+/// Billing reminder service provider.
+///
+/// BUG (dez/2026, "ativo a cobrança automática, salvo e continua desligada"):
+/// este Provider lia `FirebaseService.academyId` UMA vez e ficava cacheado
+/// pra sempre. Se fosse criado antes do login resolver a academia (id ainda
+/// 'default') ou antes de trocar de academia, o banner/checklist/Dashboard
+/// seguiam lendo `academies/default/settings/...` — a tela salvava no doc
+/// certo, mas o status mostrado vinha do doc errado. Agora observa a academia
+/// do usuário atual e é recriado quando ela muda (mesmo padrão de
+/// `storeServiceProvider`). `FirebaseService.setAcademyId` roda ANTES de
+/// `currentUserProvider` emitir (auth_provider), então o id lido aqui já é o
+/// novo.
 final billingReminderServiceProvider = Provider<BillingReminderService>((ref) {
+  ref.watch(currentUserProvider.select((u) => u.valueOrNull?.academyId));
+  ref.watch(selectedAcademyIdProvider);
   return BillingReminderService(FirebaseService.academyId);
 });
 

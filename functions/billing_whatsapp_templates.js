@@ -30,7 +30,7 @@ function isOneTimeChargeType(chargeType) {
 
 function oneTimeTemplateBase(stage) {
   if (stage === 'CREATED' || stage === 'UPCOMING' || stage === 'D+0' ||
-      stage === 'due-0' || /^due-\d+$/.test(String(stage || ''))) {
+      stage === 'due-0' || /^(due|issued)-\d+$/.test(String(stage || ''))) {
     return 'cobranca_avulsa_aberta';
   }
   if (['D+1', 'D+3', 'D+7', 'D+15', 'D+30'].includes(stage)) {
@@ -62,6 +62,10 @@ function normalizeTemplateStage(stage) {
  */
 function isUpcomingMonthlyStage(stage) {
   if (stage === 'UPCOMING') return true;
+  // 'issued-N' = lembrete N dias depois da EMISSÃO (billing_after_issue.js).
+  // Sempre com vencimento ainda no futuro (o resolver garante), então usa a
+  // mesma família a-vencer — inclusive 'issued-0' (dia da emissão).
+  if (/^issued-\d+$/.test(String(stage || ''))) return true;
   return stage !== 'due-0' && /^due-\d+$/.test(String(stage || ''));
 }
 

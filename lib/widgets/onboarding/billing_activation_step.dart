@@ -109,11 +109,12 @@ class _BillingActivationStepState extends ConsumerState<BillingActivationStep> {
       // billing_reminders_screen.dart:2563-2584, só que sem perder estado).
       final current = await service.getNotificationSettings();
       await Future.wait([
-        service.saveNotificationSettings(BillingNotificationSettings(
+        // copyWith (não construtor): o construtor zerava em silêncio
+        // notifyOnCreation, dueSoonOffsets e afterIssueOffsets já
+        // configurados — o dono "ativava" e perdia os avisos escolhidos.
+        service.saveNotificationSettings(current.copyWith(
           whatsappEnabled: _whatsappEnabled,
-          emailEnabled: current.emailEnabled,
           includePaymentLink: true,
-          messageTemplates: current.messageTemplates,
         )),
         service.setAutoTuitionEnabled(_autoTuitionEnabled),
       ]);

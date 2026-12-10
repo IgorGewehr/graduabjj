@@ -65,6 +65,12 @@ const {
   templateNameFor,
 } = require('./billing_whatsapp_templates');
 const {
+  brDayIndex,
+  creationWhatsAppStage,
+  normalizeAfterIssueOffsets,
+  resolveAfterIssueStage,
+} = require('./billing_after_issue');
+const {
   ManualPixConfirmationDecision,
   classifyManualPixConfirmation,
   classifyMercadoPagoCancellation,
@@ -1428,20 +1434,29 @@ exports.onFinancialCreated = functions
       );
     }
 
-    // Aviso de criação é opt-in. Mensalidades continuam sem template CREATED;
-    // cobranças únicas usam a família cobranca_avulsa_aberta.
+    // Aviso de criação (= "no dia da emissão") é opt-in. Mensalidade não tem
+    // template CREATED aprovado na Meta — antes caía em template_unavailable e
+    // NADA saía; agora vai como 'issued-0' (cobranca_avencer, "faltam N dias
+    // para o vencimento"). Avulsas seguem em CREATED (cobranca_avulsa_aberta).
+    // Ver creationWhatsAppStage em billing_after_issue.js.
     const billingSettings = await getBillingReminderSettings(academyId);
     if (billingSettings.notifyOnCreation === true) {
-      const academySnap = await db.doc(`academies/${academyId}`).get();
-      const academy = academySnap.exists ? (academySnap.data() || {}) : {};
-      await sendBillingReminderWhatsApp(
-        academyId,
-        academy.name || academy.academyName || '',
-        billingSettings,
-        { ...financial, id: financialId },
-        'CREATED',
-        0
-      );
+      const daysUntilDue = brDayIndex(dueDate) - brDayIndex(new Date());
+      const stage = creationWhatsAppStage(financial.type, daysUntilDue);
+      if (stage) {
+        const academySnap = await db.doc(`academies/${academyId}`).get();
+        const academy = academySnap.exists ? (academySnap.data() || {}) : {};
+        await sendBillingReminderWhatsApp(
+          academyId,
+          academy.name || academy.academyName || '',
+          billingSettings,
+          { ...financial, id: financialId },
+          stage,
+          // Negativo = a-vencer: sendBillingReminderWhatsApp converte em
+          // daysUntilDue ({{5}} do cobranca_avencer).
+          daysUntilDue > 0 ? -daysUntilDue : 0
+        );
+      }
     }
 
     console.log(`Creation notifications processed for financial ${financialId}`);
@@ -1955,7 +1970,16 @@ exports.scheduledDueSoonReminder = functions
           rawOffsets.map((n) => Math.trunc(Number(n))).filter((n) => n >= 0)
         )).sort((a, b) => b - a);
         const maxOffset = offsets.length ? offsets[0] : 0;
-        if (offsets.length === 0) continue;
+        // Régua pós-emissão (billing_after_issue.js): N dias depois da parcela
+        // ser emitida, avisa quantos dias faltam pro vencimento. Opt-in
+        // (ausente => []), só WhatsApp. Antes daqui o loop pulava a academia
+        // inteira sem dueSoonOffsets — agora só pula se as DUAS réguas
+        // estiverem vazias.
+        const afterIssueOffsets = normalizeAfterIssueOffsets(
+          billingSettings.afterIssueOffsets
+        );
+        const todayIdx = brDayIndex(now);
+        if (offsets.length === 0 && afterIssueOffsets.length === 0) continue;
 
         // Find pending financials due within the largest configured window.
         const financialsSnapshot = await db
@@ -1977,6 +2001,34 @@ exports.scheduledDueSoonReminder = functions
           const daysUntilDue = Math.round(
             (startDue.getTime() - startNow.getTime()) / (1000 * 60 * 60 * 24)
           );
+
+          // Régua pós-emissão: avaliada ANTES do filtro da janela a-vencer
+          // (uma parcela emitida há 3 dias normalmente vence daqui a ~3
+          // semanas, fora do maxOffset). Nunca no mesmo dia de um due-N desta
+          // parcela (resolveAfterIssueStage), pra não mandar 2 WhatsApps.
+          if (afterIssueOffsets.length > 0) {
+            const createdAt = financial.createdAt &&
+              typeof financial.createdAt.toDate === 'function'
+              ? financial.createdAt.toDate() : null;
+            const issuedStage = resolveAfterIssueStage({
+              offsets: afterIssueOffsets,
+              daysSinceIssue: createdAt ? todayIdx - brDayIndex(createdAt) : null,
+              daysUntilDue: brDayIndex(dueDate) - todayIdx,
+              dueSoonFiresToday: daysUntilDue >= 0 &&
+                offsets.includes(daysUntilDue),
+            });
+            if (issuedStage &&
+                financial.lastWhatsAppReminderStage !== issuedStage) {
+              await sendBillingReminderWhatsApp(
+                academyId,
+                academyName,
+                billingSettings,
+                { ...financial, id: financialDoc.id },
+                issuedStage,
+                -(brDayIndex(dueDate) - todayIdx)
+              );
+            }
+          }
 
           // Só a-vencer (futuro). Vencido é tratado pelo scheduledOverdueCheck.
           if (daysUntilDue < 0 || daysUntilDue > maxOffset) continue;

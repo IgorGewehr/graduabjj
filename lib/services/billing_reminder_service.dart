@@ -531,6 +531,13 @@ class BillingReminderService {
               .toSet()
               .toList()
             ..sort((a, b) => b.compareTo(a)),
+      afterIssueOffsets: ((data['afterIssueOffsets'] as List?) ?? const [])
+          .whereType<num>()
+          .map((value) => value.toInt())
+          .where((value) => value > 0)
+          .toSet()
+          .toList()
+        ..sort(),
       messageTemplates: BillingMessageTemplates.fromMap(
         data['messageTemplates'] as Map<String, dynamic>?,
       ),
@@ -549,6 +556,7 @@ class BillingReminderService {
       'includePaymentLink': settings.includePaymentLink,
       'notifyOnCreation': settings.notifyOnCreation,
       'dueSoonOffsets': settings.dueSoonOffsets,
+      'afterIssueOffsets': settings.afterIssueOffsets,
       'updatedAt': Timestamp.fromDate(DateTime.now()),
     };
     if (settings.messageTemplates != null) {
@@ -813,6 +821,11 @@ class BillingNotificationSettings {
   final bool includePaymentLink;
   final bool notifyOnCreation;
   final List<int> dueSoonOffsets;
+  /// Dias DEPOIS da emissão da parcela em que o aluno recebe um WhatsApp com
+  /// quantos dias faltam pro vencimento (ex.: [3, 5, 7]). Opt-in: ausente =>
+  /// vazio. O dia da emissão em si é [notifyOnCreation]. Espelho do servidor:
+  /// functions/billing_after_issue.js (normalizeAfterIssueOffsets).
+  final List<int> afterIssueOffsets;
   final BillingMessageTemplates? messageTemplates;
 
   BillingNotificationSettings({
@@ -821,6 +834,7 @@ class BillingNotificationSettings {
     this.includePaymentLink = true,
     this.notifyOnCreation = false,
     this.dueSoonOffsets = const [7, 3, 2, 1, 0],
+    this.afterIssueOffsets = const [],
     this.messageTemplates,
   });
 
@@ -833,6 +847,7 @@ class BillingNotificationSettings {
     bool? includePaymentLink,
     bool? notifyOnCreation,
     List<int>? dueSoonOffsets,
+    List<int>? afterIssueOffsets,
     BillingMessageTemplates? messageTemplates,
   }) {
     return BillingNotificationSettings(
@@ -841,6 +856,7 @@ class BillingNotificationSettings {
       includePaymentLink: includePaymentLink ?? this.includePaymentLink,
       notifyOnCreation: notifyOnCreation ?? this.notifyOnCreation,
       dueSoonOffsets: dueSoonOffsets ?? this.dueSoonOffsets,
+      afterIssueOffsets: afterIssueOffsets ?? this.afterIssueOffsets,
       messageTemplates: messageTemplates ?? this.messageTemplates,
     );
   }

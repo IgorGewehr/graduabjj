@@ -671,9 +671,11 @@ class _AdminBillingRemindersScreenState
             ),
             const Divider(height: 16),
             SwitchListTile(
-              title: const Text('Avisar quando a parcela for criada'),
+              title: const Text('Avisar no dia da emissão'),
               subtitle: Text(
-                'Envia automaticamente a mensagem "Parcela criada" assim que uma nova cobrança ficar disponível.',
+                whatsappEnabled
+                    ? 'Assim que a parcela é gerada, o aluno recebe no WhatsApp o valor e quantos dias faltam para o vencimento. Lembretes depois da emissão (3, 5, 7 dias) ficam em Editar.'
+                    : 'Ligue a automação via WhatsApp em Editar para usar este aviso.',
                 style: AppTheme.bodySmall.copyWith(
                   color: AppTheme.textSecondary,
                 ),
@@ -3510,6 +3512,9 @@ class _AdminBillingRemindersScreenState
     // notifyOnCreation apenas é preservado ao salvar o resto.
     final notifyOnCreation = _notificationSettings?.notifyOnCreation ?? false;
     final dueSoonOffsets = <int>{...?_notificationSettings?.dueSoonOffsets};
+    final afterIssueOffsets = <int>{
+      ...?_notificationSettings?.afterIssueOffsets,
+    };
     // Clone current templates or start empty
     final emailSubjectTemplates = Map<String, String>.from(
       _notificationSettings?.messageTemplates?.emailSubject ?? {},
@@ -3661,6 +3666,45 @@ class _AdminBillingRemindersScreenState
                                 dueSoonOffsets.add(days);
                               } else {
                                 dueSoonOffsets.remove(days);
+                              }
+                            }),
+                          );
+                        }).toList(),
+                      ),
+
+                      const Divider(height: 24),
+
+                      // Régua pós-emissão (functions/billing_after_issue.js):
+                      // N dias DEPOIS da parcela ser emitida, WhatsApp com
+                      // quantos dias faltam pro vencimento. O dia da emissão
+                      // é o toggle "Avisar quando a parcela for criada" no
+                      // card de Automação (não duplicado aqui).
+                      Text(
+                        'Lembretes depois da emissão',
+                        style: AppTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        whatsappEnabled
+                            ? 'Dias depois da parcela ser gerada em que o aluno recebe no WhatsApp quantos dias faltam para o vencimento. Só envia enquanto a parcela não vence e não está paga.'
+                            : 'Ligue "Automação via WhatsApp" acima para estes lembretes saírem.',
+                        style: AppTheme.bodySmall.copyWith(
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [3, 5, 7, 10].map((days) {
+                          return FilterChip(
+                            label: Text('$days dias depois'),
+                            selected: afterIssueOffsets.contains(days),
+                            onSelected: (selected) => setDialogState(() {
+                              if (selected) {
+                                afterIssueOffsets.add(days);
+                              } else {
+                                afterIssueOffsets.remove(days);
                               }
                             }),
                           );
@@ -3941,6 +3985,7 @@ class _AdminBillingRemindersScreenState
                         notifyOnCreation: notifyOnCreation,
                         dueSoonOffsets: dueSoonOffsets.toList()
                           ..sort((a, b) => b.compareTo(a)),
+                        afterIssueOffsets: afterIssueOffsets.toList()..sort(),
                         messageTemplates: templates,
                       );
 
